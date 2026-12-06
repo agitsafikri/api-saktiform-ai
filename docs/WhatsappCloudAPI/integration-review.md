@@ -6,7 +6,10 @@
 | Requirement | Setiap workspace dapat memilih **WhatsApp Gateway (gowa)** atau **WhatsApp Cloud API** |
 | Status | Review / analisis. **Belum ada perubahan kode** |
 | Referensi | `docs/WhatsappCloudAPI/whatsapp-chat-integration.md`, `docs/WhatsappCloudAPI/whatsapp-cloud-api-reference.md`, `docs/architecture.md` |
-| PRD terkait | `docs/prd/whatsapp-cloud-api-provider.md` |
+| PRD terkait | `docs/prd/whatsapp-cloud-api-provider.md` (backend, **final**), `docs/prd/whatsapp-cloud-api-provider-frontend.md` |
+| Desain & rencana | `docs/tdd/whatsapp-cloud-api-database.md`, `docs/tdd/whatsapp-cloud-api-development-plan.md` |
+
+> **Catatan:** dokumen ini adalah analisis awal. Untuk keputusan final, PRD backend menjadi acuan jika ada perbedaan.
 | Tanggal | 2026-11-26 |
 
 > Nomor baris mengacu pada working tree per 2026-11-26.
@@ -24,6 +27,14 @@ Keputusan dari stakeholder setelah review awal. **Bagian ini menggantikan rekome
 | D3 | **Admin mendaftarkan nomor. Kredensial Cloud API (client API) diisi di dashboard per nomor** | Kredensial **per nomor**: Phone Number ID, WABA ID, App ID, **App Secret**, access token, dan verify token. Webhook memakai **URL per nomor** (`/whatsapp/cloud/webhook/{webhookKey}`) agar HMAC divalidasi dengan App Secret milik nomor tersebut. Sistem memasang `override_callback_uri` per nomor secara otomatis |
 | D4 | **Follow-up order tergantung kecepatan customer mengirim pesan setelah order. Follow-up punya delay setelah order dibuat** | Follow-up dijadwalkan (job persisten, tahan restart) dengan delay per workspace. Saat jatuh tempo: kalau customer sudah chat (window terbuka), kirim **teks bebas `ChatTemplate` (gratis)**. Kalau belum, kirim **template Meta UTILITY (berbayar)**. ⚠️ Di working tree saat ini **tidak ditemukan implementasi delay**: `OrderEventListener.autoFollowup` langsung jalan `@Async` setelah commit. Delay harus dibuat sebagai bagian dari fitur ini |
 | D5 | **Biaya ditanggung per workspace** | Pemakaian berbayar dicatat per workspace dari field `pricing` di webhook status (ledger `whatsapp_cloud_usage`), dengan laporan bulanan per kategori dan estimasi biaya dari rate card yang bisa dikonfigurasi |
+
+| D6 | Delay follow-up memang diharapkan | Tidak ditemukan di backend (`main`, `claude-changes`, maupun riwayat commit). Yang ada hanya `bot.reply.delay` (debounce bot). Delay dibuat sebagai job persisten di backend |
+| D7 | Customer chat lebih dulu → yang dikirim balasan otomatis, **bukan** follow-up | Pesan customer setelah order membatalkan job follow-up (`SKIPPED`). Akibatnya follow-up di Cloud hampir selalu berupa template berbayar, sementara customer yang cepat chat ditangani bot secara gratis |
+| D8 | Batas biaya per workspace | Budget bulanan per workspace. Pemakaian dicatat provisional saat kirim lalu dikonfirmasi oleh webhook pricing. Pesan berbayar diblokir saat batas tercapai, chat gratis tetap jalan |
+
+| D9 | Pembatal follow-up = pesan customer yang cocok dengan order (fungsi konfirmasi yang sudah ada) | Verifikasi kode: `BotOrchestratorService` → `isOrderMessage` (regex teks prefilled checkout) → `getConfirmOrder` (nama penerima + nama produk + 20 menit, **bukan kode order**) → `orderConfirmation` → kirim `CONFIRMATION-*`. Saat ini follow-up **tidak** dibatalkan oleh alur ini. Ditemukan juga bug `.get(0)` pada hasil kosong yang membuat eskalasi "order tidak ditemukan" tidak pernah jalan |
+| D10 | Follow-up terblokir budget bisa dikirim ulang manual | Endpoint `POST /order/{id}/followup/resend` |
+| D11 | Delay follow-up 5 detik | Butuh penjadwalan presisi (in-memory scheduler + recovery poller). Catatan biaya: dengan 5 detik, hampir semua order Cloud akan menerima follow-up template berbayar sebelum customer sempat chat |
 
 Dampak tambahan dari D1: karena workspace bisa switch sementara nomor lama masih menerima pesan, **pesan masuk dari channel yang tidak aktif tetap disimpan** (tidak hilang), tetapi semua pesan keluar memakai provider aktif. Lihat PRD FR-12.
 
